@@ -80,6 +80,9 @@ Hard rules:
     return end > start ? body.slice(start, end + 7) : body.slice(start);
   }
 
+  // The app calls Pollinations with the scoped key returned by the <polli-connect> widget.
+  // There is no key input: the widget's consent screen is the only sign-in, and the visitor
+  // spends from their own pollen balance. No key is bundled or created by the app.
   async function askModel(idea) {
     const res = await fetch('https://gen.pollinations.ai/v1/chat/completions', {
       method: 'POST',
