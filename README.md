@@ -19,7 +19,8 @@ Built for the [#20021 quest](https://github.com/pollinations/pollinations/issues
   `sandbox="allow-scripts"`, so the forged game runs with no network and no access to the page.
 - Sign-in is the **Pollinations Connect** widget: the visitor spends from their own pollen balance,
   and the app never sees a key it was not handed.
-- The idea travels in the URL hash (`#idea=…`), so a link reproduces the run.
+- The forged game travels in the URL hash (`#game=…`, gzip + base64url), so a link opens the
+  actual game without re-forging. `#idea=…` still reproduces the run.
 
 ## Files
 

@@ -21,6 +21,40 @@
   const key = () => (widget && widget.apiKey ? widget.apiKey : null);
   const status = (t) => { el('status').textContent = t || ''; };
 
+  // Share link: the forged page itself travels in the URL hash, gzip + base64url.
+  function b64url(bytes) {
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function unb64url(str) {
+    let s = str.replace(/-/g, '+').replace(/_/g, '/');
+    while (s.length % 4) s += '=';
+    return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  }
+  async function encodeGame(html) {
+    const bytes = new TextEncoder().encode(html);
+    if (typeof CompressionStream === 'function') {
+      try {
+        const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
+        const gz = new Uint8Array(await new Response(stream).arrayBuffer());
+        return 'gz.' + b64url(gz);
+      } catch (_e) { /* fall through to raw */ }
+    }
+    return 'raw.' + b64url(bytes);
+  }
+  async function decodeGame(enc) {
+    if (enc.startsWith('gz.')) {
+      const gz = unb64url(enc.slice(3));
+      const stream = new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'));
+      return await new Response(stream).text();
+    }
+    if (enc.startsWith('raw.')) return new TextDecoder().decode(unb64url(enc.slice(4)));
+    return null;
+  }
+
   const PROMPT = (idea) => `You write small browser games. Write ONE self-contained HTML page for this game:
 
 "${idea}"
@@ -67,7 +101,7 @@ Hard rules:
     return text;
   }
 
-  function show(html, idea) {
+  async function show(html, idea) {
     const frame = el('game');
     frame.srcdoc = html;
     el('code').textContent = html;
@@ -75,7 +109,8 @@ Hard rules:
     el('share').hidden = false;
     el('title').textContent = idea;
     el('howto').textContent = `${html.length.toLocaleString('en-US')} bytes of one page — click the frame, then use its own keys.`;
-    history.replaceState(null, '', `#idea=${encodeURIComponent(idea)}`);
+    const enc = await encodeGame(html);
+    history.replaceState(null, '', `#game=${enc}&idea=${encodeURIComponent(idea)}`);
   }
 
   async function forge() {
@@ -88,7 +123,7 @@ Hard rules:
       const text = await askModel(idea);
       const html = extractHtml(text);
       if (!html) throw new Error('the answer carried no HTML page');
-      show(html, idea);
+      await show(html, idea);
       status('ready — the game is in the frame');
     } catch (err) {
       status(`failed: ${err.message}. Try again, or simplify the idea.`);
@@ -123,7 +158,22 @@ Hard rules:
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) forge();
   });
 
-  const hash = new URLSearchParams(location.hash.slice(1)).get('idea');
-  if (hash) { el('idea').value = hash; status('idea from the link — press Forge the game'); }
-  else status('waiting for the idea');
+  (async () => {
+    const params = new URLSearchParams(location.hash.slice(1));
+    const idea = params.get('idea');
+    const game = params.get('game');
+    if (game) {
+      try {
+        const html = await decodeGame(game);
+        if (html) {
+          if (idea) el('idea').value = idea;
+          await show(html, idea || 'shared game');
+          status('game loaded from the link');
+          return;
+        }
+      } catch (_e) { /* fall through to the idea path */ }
+    }
+    if (idea) { el('idea').value = idea; status('idea from the link — press Forge the game'); }
+    else status('waiting for the idea');
+  })();
 })();
